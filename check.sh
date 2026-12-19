@@ -3148,6 +3148,80 @@ sbx_new_log | grep -q 'ぶつかったままだった yarn.lock を、更新後�
   fail "未解決の yarn.lock が残っていると、上流の更新が届きません（188）"
 ok "前回ぶつかったままのロックファイルが残っていても、更新が通る"
 
+# 206〜208 MulmoClaude が起動のたびに .gitignore へ書き足す3行で、更新が
+# 止まらないようにする（Issue #238）。12/7 に stash pop がぶつかり、12/19 まで
+# 7回、押すたびに中止した。187〜189 と同じ砂場で、本当にぶつけて走らせる。
+SBX_IGN="${SBX_WORK}/.gitignore"
+sbx_fresh() {
+  sbx_git -C "${SBX_WORK}" reset -q --hard origin/main
+  sbx_git -C "${SBX_WORK}" stash clear
+  sbx_git -C "${SBX_WORK}" clean -qfd
+}
+# 本家の .gitignore の末尾を $1 に変えて流す。
+sbx_up_ignore() {
+  sbx_git -C "${SBX}/up" pull -q --ff-only
+  printf 'node_modules/\n/github/\n%s\n' "$1" > "${SBX}/up/.gitignore"
+  sbx_git -C "${SBX}/up" add -A
+  sbx_git -C "${SBX}/up" commit -qm "ignore $1"
+  sbx_git -C "${SBX}/up" push -q origin main
+}
+sbx_at_upstream() {
+  [ "$(sbx_git -C "${SBX_WORK}" rev-parse HEAD)" = "$(sbx_git -C "${SBX}/up" rev-parse HEAD)" ]
+}
+MC_RUNTIME='github/\n.session-token\n.server-port\n'
+
+# 206 書き足しただけの .gitignore は退避しない。本家が同じ所を変えてもぶつからない。
+# 同時にある本人の変更（CLAUDE.md）は、いつも通り戻る。
+sbx_up_ignore '# a'
+sbx_fresh
+sbx_git -C "${SBX_WORK}" pull -q --ff-only
+printf "${MC_RUNTIME}" >> "${SBX_IGN}"
+printf 'dirty\n' >> "${SBX_WORK}/CLAUDE.md"
+sbx_up_ignore '# b'
+sbx_mark
+sbx_update
+[ -z "$(sbx_unmerged)" ] || fail "MulmoClaude が書き足した .gitignore で、更新がぶつかりました（206）"
+sbx_at_upstream || fail "MulmoClaude が書き足した .gitignore があると、上流の更新が届きません（206）"
+! sbx_new_reasons | grep -q '中止\|壊れたまま\|できませんでした' ||
+  fail "MulmoClaude が書き足した .gitignore で、更新を止めました（206）: $(sbx_new_reasons)"
+grep -q '^dirty$' "${SBX_WORK}/CLAUDE.md" || fail "本人の変更（CLAUDE.md）が戻っていません（206）"
+[ -z "$(sbx_git -C "${SBX_WORK}" stash list)" ] || fail ".gitignore を退避してぶつけています（206）"
+ok "MulmoClaude が .gitignore に書き足しても、更新がぶつからない"
+
+# 207 この直しが入る前にぶつかった Mac は、未解決のまま止まっている。そこから抜ける。
+sbx_fresh
+printf "${MC_RUNTIME}" >> "${SBX_IGN}"
+sbx_git -C "${SBX_WORK}" stash push -q
+sbx_up_ignore '# c'
+sbx_git -C "${SBX_WORK}" pull -q --ff-only
+sbx_git -C "${SBX_WORK}" stash pop >/dev/null 2>&1 || true
+[ "$(sbx_unmerged)" = ".gitignore" ] || fail "未解決の .gitignore を再現できていません（この検査自体が無効・207）"
+sbx_up_ignore '# d'
+sbx_mark
+sbx_update
+[ -z "$(sbx_unmerged)" ] || fail "書き足しだけの .gitignore が、未解決のまま残っています（207）: $(sbx_new_reasons)"
+! grep -q '^<<<<<<<' "${SBX_IGN}" || fail ".gitignore にコンフリクトマーカーが残っています（207）"
+sbx_at_upstream || fail "未解決の .gitignore が残っていると、上流の更新が届きません（207）"
+ok "書き足しでぶつかったままの .gitignore から、更新が自分で抜ける"
+
+# 208 本人が1行でも足していたら触らない。名前と直し方を出して止まる。
+sbx_fresh
+printf "${MC_RUNTIME}my-private/\n" >> "${SBX_IGN}"
+sbx_up_ignore '# e'
+sbx_mark
+sbx_update
+[ "$(sbx_unmerged)" = ".gitignore" ] || fail "本人の行が入った .gitignore を勝手に解決しました（208）"
+grep -q '^my-private/$' "${SBX_IGN}" || fail "本人が .gitignore に足した行を捨てました（208）"
+sbx_new_reasons | grep -q '壊れたままです: .gitignore。' || fail "ぶつかったファイルの名前を理由に出していません（208）"
+SBX_BEFORE_SUM="$(shasum < "${SBX_IGN}")"
+sbx_mark
+sbx_update
+[ "$(shasum < "${SBX_IGN}")" = "${SBX_BEFORE_SUM}" ] || fail "2回目の更新で、本人の .gitignore を書き換えました（208）"
+sbx_new_reasons | grep -q '中止しました: .gitignore。直すには Claude Code に' ||
+  fail "止まったときに、直し方を出していません（208）: $(sbx_new_reasons)"
+ok "本人の行が入った .gitignore には触らず、名前と直し方を出して止まる"
+sbx_fresh
+
 # 083 理由はタブ区切りで書く。アプリはこれを分解して画面に並べるので、
 # 区切りが崩れると理由が丸ごと出なくなる。ここまでで何行か溜まっている。
 /usr/bin/python3 -c '

@@ -2661,6 +2661,16 @@ struct NoticeCard: View {
                     .foregroundStyle(Palette.primaryText)
                 if digest.hasDetail {
                     folded
+                    // 止まった理由は、開かなくても見える所に出す（Issue #238）。直し方は
+                    // `>` の中の全文に続く。行数に上限があるので、パネルは伸びない。
+                    if let stalled = stalledNote(notice.text) {
+                        Text(stalled)
+                            .font(AppFont.small)
+                            .foregroundStyle(Palette.warn)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onTapGesture { showsDetail.toggle() }
+                    }
                 } else {
                     LinkedText(text: notice.text)
                 }
