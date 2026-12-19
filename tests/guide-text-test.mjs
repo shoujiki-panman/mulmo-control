@@ -118,7 +118,7 @@ function readShipped(dir) {
       else if (/\.(m?js|ts|html)$/.test(name)) parts.push(readFileSync(child, "utf8"));
     }
   };
-  for (const sub of ["dist", "server"]) if (existsSync(join(dir, sub))) walk(join(dir, sub));
+  for (const sub of ["dist", "server", "build"]) if (existsSync(join(dir, sub))) walk(join(dir, sub));
   return parts.join("\n");
 }
 
