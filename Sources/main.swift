@@ -3341,23 +3341,28 @@ struct CloudAgent {
     }
 
     static let all = [
-        // 札と得意なことの出どころ（10/31 に確かめた）:
-        // - Duet：Anthropic の紹介ページとサポート記事。米国の Pro / Max・待ちリスト。
-        //   Mac のアプリは無い。claude.ai を開くと日本ではふつうの Claude になる（10/31 本人）ので、
-        //   公式の Duet のページ（待ちリストの入口）を開く
+        // 札と得意なことの出どころ（12/19 に確かめ直した）:
+        // - Skydive：OpenAI の発表（12/14、X の公式投稿）。ChatGPT の Mac アプリの中で、話すか打つかで
+        //   Mac を操作する。EEA・英国・スイスを除く Pro から。アプリが持つ `codex://skydive` で開く
+        // - Duet：Anthropic のサポート記事。12/10 に待ちリストが終わり、日本を含む 153 か国の Pro 以上で
+        //   使える（EEA・英国・スイスを除く）。入口は claude.ai/duet（Mac 版もあるが ID は未確認）
         // - Dots：OpenAI のヘルプ（EEA・スイス・英国の Pro だけ除外）。本人が 10/3 から日本で使っている
-        // - Grok Bot：xAI の紹介ページ（ベータ）。日本での提供は公式に書かれていない
+        // - Grok Bot：xAI の「Grok Bot 1.0」（11/11）。日本での提供は公式に書かれていない
         // - Muse：10/23 に日本で開始（報道・Meta の日本向け発表として引用）。本人が日本で使っている
-        CloudAgent(name: "Duet", detail: "メールと予定から先回りして動く", japan: false,
-                   availability: "日本はまだ（米国のみ）", symbol: "asterisk",
-                   bundleID: nil, deepLink: nil, webURL: nil,
-                   fallbackURL: "https://claude.com/product/claude-duet", fallbackTitle: "説明"),
+        CloudAgent(name: "Skydive", detail: "話しかけるだけで Mac を操作する", japan: true,
+                   availability: "日本で使える（Pro・12/14〜）", symbol: "bird",
+                   bundleID: "com.openai.codex", deepLink: "codex://skydive", webURL: nil,
+                   fallbackURL: "https://chatgpt.com/"),
+        CloudAgent(name: "Duet", detail: "メールと予定から先回りして動く", japan: true,
+                   availability: "日本で使える（12/10〜）", symbol: "asterisk",
+                   bundleID: nil, deepLink: nil, webURL: "https://claude.ai/duet",
+                   fallbackURL: "https://claude.com/product/claude-duet"),
         CloudAgent(name: "Dots", detail: "アプリをつないで仕事を進める", japan: true,
                    availability: "日本で使える（Pro）", symbol: "circle.grid.2x1",
                    bundleID: "com.openai.codex", deepLink: "codex://dots", webURL: "https://chatgpt.com/",
                    fallbackURL: "https://chatgpt.com/"),
         CloudAgent(name: "Grok Bot", detail: "自分の PC を持ち、裏で作業を続ける", japan: nil,
-                   availability: "ベータ", symbol: "bolt",
+                   availability: "1.0（日本は未記載）", symbol: "bolt",
                    bundleID: "com.anysphere.sand", deepLink: nil, webURL: nil,
                    fallbackURL: "https://x.ai/"),
         CloudAgent(name: "Muse", detail: "予定・メールと、予約や買い物", japan: true,
