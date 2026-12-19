@@ -214,6 +214,29 @@ func lastUpdateDigest(_ report: String) -> LastUpdateDigest {
 }
 
 /// 何件動いて何件そのままだったか。数が取れないときは1行目を返す。
+/// 更新が止まった物の理由を1つ、畳んだ知らせの下に出す（Issue #238）。
+///
+/// 「1件そのまま」だけでは、押し直せば済むのか、壊れているのかが分からない。
+/// 理由は `>` の中にあったが、本人は7回押し直した。**止まった理由だけ**を出す。
+/// 「すでに最新でした」は止まったのではないので出さない。
+func stalledNote(_ report: String) -> String? {
+    let stalled = report
+        .split(separator: "\n", omittingEmptySubsequences: false)
+        .map(squeezed)
+        .drop(while: { !$0.hasPrefix("更新されなかったもの") })
+        .dropFirst()
+        .prefix(while: { !$0.hasPrefix("更新の内容") && !$0.hasPrefix("ログ: ") })
+    for line in stalled {
+        guard let dash = line.range(of: " — "), let colon = line.range(of: ": ") else { continue }
+        let name = String(line[..<colon.lowerBound])
+        var reason = String(line[dash.upperBound...])
+        if reason.hasPrefix("\(name): ") { reason = String(reason.dropFirst(name.count + 2)) }
+        if reason.contains("すでに最新") { continue }
+        return "\(name)：\(reason)"
+    }
+    return nil
+}
+
 private func headline(stamp: String, moved: Int, stalled: Int, fallback: String) -> String {
     let counted: String
     switch (moved, stalled) {

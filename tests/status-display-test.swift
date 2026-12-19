@@ -645,6 +645,22 @@ struct StatusDisplayTest {
             }
         }
 
+        // 止まった理由を、開かなくても見える所に出す（Issue #238）。1つ目は 12/19 の実物。
+        let stalledCases: [(String, String, String?)] = [
+            ("ぶつかったまま", "MulmoTerminal: 17.2.0 → 17.3.0\n更新されなかったもの:\nMulmoClaude: 2.19.0 のまま — MulmoClaude: 前回の更新でぶつかったままのファイルがあるので、更新を中止しました: .gitignore",
+             "MulmoClaude：前回の更新でぶつかったままのファイルがあるので、更新を中止しました: .gitignore"),
+            ("最新だっただけ", "更新されなかったもの:\nMulmoClaude: 2.23.0 のまま — すでに最新でした", nil),
+            ("最新の次に止まった物", "更新されなかったもの:\nMulmoClaude: 2.23.0 のまま — すでに最新でした\nMulmoTerminal: 17.2.0 のまま — npm が繋がりませんでした",
+             "MulmoTerminal：npm が繋がりませんでした"),
+            ("理由が無い", "更新されなかったもの:\nMulmoClaude: 1.16.0 のまま\nログ: /Users/me — x", nil),
+            ("全部動いた", "MulmoClaude: 1.0.0 → 1.1.0\n更新の内容（MulmoClaude）\n・a: b — c", nil),
+        ]
+        for (title, report, expected) in stalledCases where stalledNote(report) != expected {
+            failures += 1
+            FileHandle.standardError.write(Data(
+                "  止まった理由 \(title): 期待 \(expected ?? "出さない") / 実際 \(stalledNote(report) ?? "出さない")\n".utf8))
+        }
+
         // ⑧ session-relay を入れた結果（Issue #222）
         for item in relayInstallCases {
             let outcome = relayInstallOutcome(succeeded: item.succeeded, log: item.log)

@@ -65,6 +65,13 @@ fail() {
   exit 1
 }
 
+# ぶつかったファイルの直し方。本人の変更が入っているので、こちらで片側に
+# 寄せることはしない。「ログを見て」で終わると、何日も同じ所で止まり続ける
+# （12/9 から 12/19 まで7回。Issue #238）。
+how_to_fix() {
+  echo "直すには Claude Code に「${APP_DIR/#${HOME}/~} で git のぶつかりが残っているので、自分の変更を残して直して」と頼んでください"
+}
+
 "${SCRIPT_DIR}/mulmoclaude-stop" >>"${LOG}" 2>&1 || true
 
 # 依存のロックファイル。ぶつかったら更新後（HEAD）の側を採ってよい。
@@ -73,7 +80,41 @@ fail() {
 # yarn install が作り直すとは限らないので、ここに入れない。
 LOCKFILES=(yarn.lock package-lock.json pnpm-lock.yaml)
 
+# MulmoClaude が起動のたびに .gitignore の末尾へ書き足す行
+# （server/workspace/workspace.ts の REQUIRED_GITIGNORE_LINES）。本家の
+# .gitignore には `/github/` と書いてあり、綴りが違うので毎回「無い」と
+# 見なされて足される。**本人の変更ではない。** 本家がその近くを変えた日に
+# stash pop がぶつかり、以後の更新が毎回止まった（Issue #238）。
+# 本家の綴りが増えたときは、ここに無い行 = 本人の変更として扱われて止まる。
+MC_IGNORE_LINES=(github/ .session-token .server-port)
+
+# .gitignore の $1 から $2 への変更が、上の行を足しただけなら 0。
+# 1行でも消していたり、ほかの行を足していれば本人の変更なので 1。
+# 片方でも読めないときは、比べられないので 1（空どうしを「同じ」と言わない）。
+only_mc_ignore_lines() {
+  local old new line
+  old="$(/usr/bin/git show "$1" 2>/dev/null; echo "rc=$?")"
+  if [ "$2" = "worktree" ]; then
+    new="$(/bin/cat .gitignore 2>/dev/null; echo "rc=$?")"
+  else
+    new="$(/usr/bin/git show "$2" 2>/dev/null; echo "rc=$?")"
+  fi
+  [ "${old##*rc=}" = "0" ] && [ "${new##*rc=}" = "0" ] || return 1
+  for line in ${(f)"$(/usr/bin/diff <(print -r -- "${old}") <(print -r -- "${new}"))"}; do
+    case "${line}" in
+      '<'*) return 1 ;;
+      '> '*)
+        line="${line#> }"
+        [ -z "${line}" ] || (( ${MC_IGNORE_LINES[(Ie)${line}]} )) || return 1
+        ;;
+    esac
+  done
+  return 0
+}
+
 # 未解決のファイルがロックファイルだけなら、HEAD の側にそろえて 0 を返す。
+# .gitignore も、MulmoClaude が足した行だけなら同じに扱う（Issue #238）。
+# :1 は退避した時点の本家の形、:3 は退避した中身。
 # ロック以外が1つでも残っていれば、何も触らずに 1 を返す。本人の変更を
 # 黙って片側に寄せないため（Issue #218）。
 # 呼んだあと、そろえたロックは LOCKS_TAKEN、残ったものは UNMERGED_OTHERS に入る。
@@ -81,7 +122,9 @@ take_head_lockfiles() {
   local f
   local -a locks others
   for f in ${(f)"$(/usr/bin/git -c core.quotePath=false diff --name-only --diff-filter=U 2>/dev/null)"}; do
-    if (( ${LOCKFILES[(Ie)${f}]} )); then locks+=("${f}"); else others+=("${f}"); fi
+    if (( ${LOCKFILES[(Ie)${f}]} )); then locks+=("${f}")
+    elif [ "${f}" = ".gitignore" ] && only_mc_ignore_lines ":1:.gitignore" ":3:.gitignore"; then locks+=("${f}")
+    else others+=("${f}"); fi
   done
   LOCKS_TAKEN="${locks[*]}"
   UNMERGED_OTHERS="${others[*]}"
@@ -103,7 +146,7 @@ take_head_lockfiles() {
 # ロックだけなら退避の前にそろえて続ける。ロック以外は本人の変更なので
 # 触らず、名前を出して止まる。
 if ! take_head_lockfiles; then
-  fail "MulmoClaude: 前回の更新でぶつかったままのファイルがあるので、更新を中止しました: ${UNMERGED_OTHERS}"
+  fail "MulmoClaude: 前回の更新でぶつかったままのファイルがあるので、更新を中止しました: ${UNMERGED_OTHERS}。$(how_to_fix)"
 fi
 if [ -n "${LOCKS_TAKEN}" ]; then
   echo "MulmoClaude: 前回の更新でぶつかったままだった ${LOCKS_TAKEN} を、更新後の形にそろえてから続けます" | tee -a "${LOG}"
@@ -112,6 +155,15 @@ fi
 # MulmoClaude は普通に使っているだけで CLAUDE.md や .claude/settings.json が
 # 書き換わる。放っておくと git pull が必ず止まるので、退避はこちらで面倒を見る。
 # ターミナルを開かせないのがこのアプリの役目なので、ここで git stash を求めない。
+#
+# .gitignore が、MulmoClaude の足した行だけで変わっているなら、退避せずに本家の
+# 形へ戻す。退避すると、本家がその近くを変えた日にぶつかる。行は次の起動で
+# MulmoClaude がまた足すので、何も失わない（Issue #238）。
+if ! /usr/bin/git diff --quiet HEAD -- .gitignore 2>/dev/null \
+  && only_mc_ignore_lines "HEAD:.gitignore" worktree; then
+  /usr/bin/git checkout HEAD -- .gitignore >>"${LOG}" 2>&1 || true
+fi
+
 STASHED=0
 if [ -n "$(/usr/bin/git status --porcelain)" ]; then
   STAMP="$(/bin/date '+%Y-%m-%d %H:%M:%S')"
@@ -190,7 +242,7 @@ RESTORE_STATUS=$?
 # 壊れている状態で yarn install と起動まで進まない。ここで止めないと、
 # 利用者には「更新しました」とだけ届き、開くとエラー画面になる（Issue #66）。
 if [ "${RESTORE_STATUS}" = "2" ]; then
-  fail "MulmoClaude: 退避した変更を戻す途中でぶつかり、ファイルが壊れたままです。解消するまで MulmoClaude は正しく開きません（対象は更新ログに出しています）"
+  fail "MulmoClaude: 退避した変更を戻す途中でぶつかり、ファイルが壊れたままです: ${UNMERGED% }。解消するまで MulmoClaude は正しく開きません。$(how_to_fix)"
 fi
 
 # 何も落ちてこなかったなら、そう言う。黙っていると「更新できませんでした」
